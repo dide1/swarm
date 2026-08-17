@@ -52,10 +52,10 @@ services:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME:   2000
     healthcheck:
-      test: ["CMD", "bash", "-c", "echo ruok | nc localhost 2181 | grep imok"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+      test: ["CMD-SHELL", "nc -z localhost 2181"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
 
   kafka:
     image: confluentinc/cp-kafka:7.7.0
@@ -87,8 +87,7 @@ services:
       POSTGRES_PASSWORD: fleettracker
     volumes:
       - pgdata:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
+    # No host port binding — backends connect via internal Docker network
     command: >
       postgres
       -c max_connections=200

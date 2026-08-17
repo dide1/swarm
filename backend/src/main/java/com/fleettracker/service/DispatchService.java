@@ -13,20 +13,23 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.geo.Circle;
 import org.springframework.data.geo.Distance;
 import org.springframework.data.geo.GeoResult;
 import org.springframework.data.geo.GeoResults;
 import org.springframework.data.geo.Metrics;
+import org.springframework.data.geo.Point;
 import org.springframework.data.redis.connection.RedisGeoCommands;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
-import org.springframework.data.redis.domain.geo.GeoReference;
-import org.springframework.data.redis.domain.geo.GeoSearchCommandArgs;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 
 /**
  * Core dispatch logic.
@@ -95,25 +98,28 @@ public class DispatchService {
     }
 
     private DispatchResponse doDispatch(DispatchRequest request) {
-        // 1. Nearest-unit GEO search
+        // 1. Nearest-unit GEO search via GEORADIUS
+        double radiusKm = request.getRadiusKm() > 0 ? request.getRadiusKm() : searchRadiusKm;
+        Circle searchArea = new Circle(
+                new Point(request.getLon(), request.getLat()),
+                new Distance(radiusKm, Metrics.KILOMETERS));
+
         GeoResults<RedisGeoCommands.GeoLocation<String>> geoResults =
-                redis.opsForGeo().search(
-                        GEO_KEY,
-                        GeoReference.fromCoordinate(request.getLon(), request.getLat()),
-                        new Distance(request.getRadiusKm() > 0
-                                ? request.getRadiusKm() : searchRadiusKm,
-                                Metrics.KILOMETERS),
-                        GeoSearchCommandArgs.newGeoSearchArgs()
-                                .includeDistance()
-                                .sortAscending()
-                                .limit(maxCandidates));
+                redis.opsForGeo().radius(GEO_KEY, searchArea);
 
         if (geoResults == null) {
             return noUnits(request.getRiderId());
         }
 
+        // Sort by distance ascending, take top N candidates
+        List<GeoResult<RedisGeoCommands.GeoLocation<String>>> candidates =
+                StreamSupport.stream(geoResults.spliterator(), false)
+                        .sorted(Comparator.comparingDouble(r -> r.getDistance().getValue()))
+                        .limit(maxCandidates)
+                        .collect(Collectors.toList());
+
         // 2. Attempt atomic claim on each candidate, nearest first
-        for (GeoResult<RedisGeoCommands.GeoLocation<String>> result : geoResults) {
+        for (GeoResult<RedisGeoCommands.GeoLocation<String>> result : candidates) {
             String unitId = result.getContent().getName();
 
             if (tryClaim(unitId)) {
