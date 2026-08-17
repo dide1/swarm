@@ -1,0 +1,97 @@
+spring:
+  application:
+    name: fleet-tracker
+  threads:
+    virtual:
+      enabled: true   # Java 21 virtual threads for blocking I/O
+
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/${DB_NAME:fleettracker}
+    username: ${DB_USER:fleettracker}
+    password: ${DB_PASSWORD:fleettracker}
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 5000
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 50
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 32
+          max-idle: 16
+          min-idle: 4
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: fleet-tracker
+      auto-offset-reset: latest
+      enable-auto-commit: true
+      properties:
+        max.poll.records: 500
+        fetch.min.bytes: 65536        # wait for 64 KB before returning batch
+        fetch.max.wait.ms: 50         # or 50 ms, whichever comes first
+        spring.json.trusted.packages: com.fleettracker.dto
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: 1
+      properties:
+        linger.ms: 5
+        batch.size: 65536
+
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: false
+    serialization:
+      write-dates-as-timestamps: false
+
+fleet:
+  ingestion:
+    consumer-concurrency: 8           # parallel Kafka consumer threads per instance
+    presence-ttl-seconds: 10          # unit goes offline after 10 s with no GPS
+  dispatch:
+    search-radius-km: 5.0
+    max-candidates: 10                # try up to 10 nearest units before giving up
+
+server:
+  port: 8080
+  instance-id: ${INSTANCE_ID:backend-1}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+    tags:
+      instance: ${INSTANCE_ID:backend-1}
+
+logging:
+  level:
+    com.fleettracker: INFO
+    org.springframework.web.socket: WARN

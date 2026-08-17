@@ -1,0 +1,137 @@
+version: "3.9"
+
+# Common environment for all three backends
+x-backend-env: &backend-env
+  DB_HOST:                 postgres
+  DB_NAME:                 fleettracker
+  DB_USER:                 fleettracker
+  DB_PASSWORD:             fleettracker
+  REDIS_HOST:              redis
+  REDIS_PORT:              "6379"
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
+# Common service definition shared by all three backends
+x-backend: &backend
+  build: ./backend
+  restart: unless-stopped
+  depends_on:
+    redis:
+      condition: service_healthy
+    kafka:
+      condition: service_healthy
+    postgres:
+      condition: service_healthy
+  deploy:
+    resources:
+      limits:
+        memory: 768M
+
+services:
+
+  # ── Infrastructure ─────────────────────────────────────────────────────────
+
+  redis:
+    image: redis:7-alpine
+    command: >
+      redis-server
+      --maxmemory 1gb
+      --maxmemory-policy allkeys-lru
+      --hz 20
+      --save ""
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.7.0
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME:   2000
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo ruok | nc localhost 2181 | grep imok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  kafka:
+    image: confluentinc/cp-kafka:7.7.0
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKER_ID:                        1
+      KAFKA_ZOOKEEPER_CONNECT:                zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS:             "PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:19092"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP:   "PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE:        "true"
+      KAFKA_NUM_PARTITIONS:                   24
+      KAFKA_LOG_RETENTION_HOURS:              1
+    ports:
+      - "19092:19092"   # exposed to host for load generator
+    healthcheck:
+      test: ["CMD", "kafka-topics", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB:       fleettracker
+      POSTGRES_USER:     fleettracker
+      POSTGRES_PASSWORD: fleettracker
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    command: >
+      postgres
+      -c max_connections=200
+      -c shared_buffers=256MB
+      -c effective_cache_size=512MB
+      -c work_mem=16MB
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fleettracker"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ── Backend instances (3) behind Nginx ────────────────────────────────────
+
+  backend-1:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: backend-1
+
+  backend-2:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: backend-2
+
+  backend-3:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: backend-3
+
+  nginx:
+    image: nginx:1.27-alpine
+    depends_on:
+      - backend-1
+      - backend-2
+      - backend-3
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    restart: unless-stopped
+
+volumes:
+  pgdata:
