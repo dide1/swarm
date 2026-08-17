@@ -13,12 +13,10 @@
 set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://localhost}"
-REDIS_HOST="${REDIS_HOST:-localhost}"
-REDIS_PORT="${REDIS_PORT:-6379}"
 RIDER_COUNT="${RIDER_COUNT:-20}"
 UNIT_ID="failure-test-unit-1"
 
-r() { redis-cli -h "$REDIS_HOST" -p "$REDIS_PORT" "$@"; }
+r() { docker exec swarm-redis-1 redis-cli "$@"; }
 
 echo ""
 echo "══════════════════════════════════════════════"

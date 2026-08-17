@@ -17,11 +17,10 @@
 set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://localhost}"
-REDIS_HOST="${REDIS_HOST:-localhost}"
-REDIS_PORT="${REDIS_PORT:-6379}"
 GEN="$(cd "$(dirname "$0")/.." && pwd)/load-generator/generator.py"
 
-r() { redis-cli -h "$REDIS_HOST" -p "$REDIS_PORT" "$@"; }
+r() { docker exec swarm-redis-1 redis-cli "$@"; }
+
 
 echo ""
 echo "══════════════════════════════════════════════"

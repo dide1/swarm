@@ -15,12 +15,11 @@
 set -euo pipefail
 
 KAFKA_BROKERS="${KAFKA_BROKERS:-localhost:19092}"
-REDIS_HOST="${REDIS_HOST:-localhost}"
-REDIS_PORT="${REDIS_PORT:-6379}"
 GEN="$(cd "$(dirname "$0")/.." && pwd)/load-generator/generator.py"
 UNITS=2000
 
-r() { redis-cli -h "$REDIS_HOST" -p "$REDIS_PORT" "$@"; }
+r() { docker exec swarm-redis-1 redis-cli "$@"; }
+
 
 echo ""
 echo "══════════════════════════════════════════════"
