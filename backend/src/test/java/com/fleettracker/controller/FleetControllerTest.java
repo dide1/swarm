@@ -3,6 +3,12 @@ package com.fleettracker.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fleettracker.dto.DispatchRequest;
 import com.fleettracker.dto.DispatchResponse;
+import com.fleettracker.model.Trip;
+import com.fleettracker.model.TripStatus;
+import com.fleettracker.model.Unit;
+import com.fleettracker.model.UnitStatus;
+import com.fleettracker.repository.TripRepository;
+import com.fleettracker.repository.UnitRepository;
 import com.fleettracker.service.DispatchService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,6 +26,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
+
+import java.time.Instant;
 
 import static org.hamcrest.Matchers.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -61,16 +69,35 @@ class FleetControllerTest {
         registry.add("spring.data.redis.port",     () -> redis.getMappedPort(6379));
     }
 
-    @Autowired MockMvc mvc;
-    @Autowired ObjectMapper objectMapper;
+    @Autowired MockMvc          mvc;
+    @Autowired ObjectMapper     objectMapper;
     @Autowired StringRedisTemplate redisTemplate;
-    @MockBean  DispatchService dispatchService;
+    @Autowired TripRepository   tripRepository;
+    @Autowired UnitRepository   unitRepository;
+    @MockBean  DispatchService  dispatchService;
+
+    private static final String TRIP_UNIT_ID = "ctrl-trip-unit";
 
     @BeforeEach
-    void cleanRedis() {
-        // Clear test-specific Redis keys between tests
+    void cleanState() {
         redisTemplate.delete("unit:state:ctrl-test-unit");
         redisTemplate.delete("presence:ctrl-test-unit");
+        redisTemplate.delete("unit:state:" + TRIP_UNIT_ID);
+        // Seed unit required as FK for trip tests
+        if (!unitRepository.existsById(TRIP_UNIT_ID)) {
+            unitRepository.save(Unit.builder()
+                    .id(TRIP_UNIT_ID).status(UnitStatus.AVAILABLE).build());
+        }
+    }
+
+    private Trip seedAssignedTrip() {
+        return tripRepository.save(Trip.builder()
+                .riderId("rider-trip-test")
+                .unitId(TRIP_UNIT_ID)
+                .status(TripStatus.ASSIGNED)
+                .requestedAt(Instant.now())
+                .assignedAt(Instant.now())
+                .build());
     }
 
     // ── Health ────────────────────────────────────────────────────────────────
@@ -208,5 +235,71 @@ class FleetControllerTest {
                 .andExpect(jsonPath("$.unitId").value("unit-42"))
                 .andExpect(jsonPath("$.tripId").exists())
                 .andExpect(jsonPath("$.assignedAt").isNumber());
+    }
+
+    // ── Trip lifecycle ────────────────────────────────────────────────────────
+
+    @Test
+    void getTrip_returnsTrip() throws Exception {
+        Trip trip = seedAssignedTrip();
+
+        mvc.perform(get("/api/trips/" + trip.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(trip.getId().toString()))
+                .andExpect(jsonPath("$.status").value("ASSIGNED"))
+                .andExpect(jsonPath("$.unitId").value(TRIP_UNIT_ID));
+    }
+
+    @Test
+    void getTrip_returns404ForUnknown() throws Exception {
+        mvc.perform(get("/api/trips/" + java.util.UUID.randomUUID()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void getTripsByRider_returnsMatchingTrips() throws Exception {
+        seedAssignedTrip();
+
+        mvc.perform(get("/api/trips").param("riderId", "rider-trip-test"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$[*].riderId", everyItem(is("rider-trip-test"))));
+    }
+
+    @Test
+    void completeTrip_flipsStatusAndReleasesUnit() throws Exception {
+        Trip trip = seedAssignedTrip();
+        redisTemplate.opsForValue().set("unit:state:" + TRIP_UNIT_ID, "ASSIGNED");
+
+        mvc.perform(post("/api/trips/" + trip.getId() + "/complete"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.completedAt").isNotEmpty());
+
+        String state = redisTemplate.opsForValue().get("unit:state:" + TRIP_UNIT_ID);
+        org.assertj.core.api.Assertions.assertThat(state).isEqualTo("AVAILABLE");
+    }
+
+    @Test
+    void cancelTrip_flipsStatusAndReleasesUnit() throws Exception {
+        Trip trip = seedAssignedTrip();
+        redisTemplate.opsForValue().set("unit:state:" + TRIP_UNIT_ID, "ASSIGNED");
+
+        mvc.perform(post("/api/trips/" + trip.getId() + "/cancel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        String state = redisTemplate.opsForValue().get("unit:state:" + TRIP_UNIT_ID);
+        org.assertj.core.api.Assertions.assertThat(state).isEqualTo("AVAILABLE");
+    }
+
+    @Test
+    void completeTrip_returns409IfAlreadyCompleted() throws Exception {
+        Trip trip = seedAssignedTrip();
+        trip.setStatus(TripStatus.COMPLETED);
+        tripRepository.save(trip);
+
+        mvc.perform(post("/api/trips/" + trip.getId() + "/complete"))
+                .andExpect(status().isConflict());
     }
 }

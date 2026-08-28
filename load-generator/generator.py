@@ -66,7 +66,9 @@ class Metrics:
 
 
 metrics = Metrics()
-_shutdown = threading.Event()
+_shutdown  = threading.Event()
+_trip_ids: list = []       # trip IDs pending completion (thread-safe via GIL for append/pop)
+_trip_lock = threading.Lock()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -93,6 +95,39 @@ class Unit:
             "lon":       round(self.lon, 6),
             "timestamp": int(time.time() * 1000),
         }
+
+
+def run_trip_completer(base_url: str, complete_rate: float, duration: int):
+    """Background thread: completes assigned trips at the given rate (trips/s)."""
+    import urllib.request
+    interval = 1.0 / complete_rate if complete_rate > 0 else 999
+    deadline  = time.time() + duration
+    completed = 0
+
+    print(f"[completer] Starting at {complete_rate} completions/s")
+
+    while not _shutdown.is_set() and time.time() < deadline:
+        trip_id = None
+        with _trip_lock:
+            if _trip_ids:
+                trip_id = _trip_ids.pop(0)
+
+        if trip_id:
+            url = f"{base_url}/api/trips/{trip_id}/complete"
+            try:
+                req = urllib.request.Request(url, method="POST")
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    if resp.status == 200:
+                        completed += 1
+            except Exception:
+                pass
+        else:
+            time.sleep(0.05)
+            continue
+
+        time.sleep(interval)
+
+    print(f"[completer] Done. Completed {completed} trips.")
 
 
 def run_unit_producer(units: list, update_rate: float,
@@ -246,6 +281,10 @@ async def run_rider(rider_id: str, ws_url: str,
                                 latency_ms = (time.time() - last_dispatch) * 1000
                                 metrics.dispatch_latencies_ms.append(latency_ms)
                                 metrics.assigned += 1
+                                trip_id = data.get("tripId")
+                                if trip_id:
+                                    with _trip_lock:
+                                        _trip_ids.append(trip_id)
                             elif data.get("status") == "NO_UNITS_AVAILABLE":
                                 metrics.no_units += 1
                         except json.JSONDecodeError:
@@ -376,6 +415,12 @@ def main():
                         help="Skip Kafka production (benchmark WebSocket only)")
     parser.add_argument("--no-websocket",   action="store_true",
                         help="Skip WebSocket riders (benchmark Kafka only)")
+    parser.add_argument("--complete-rate",  type=float, default=0.0,
+                        help="Rate (trips/s) at which assigned trips are completed, "
+                             "releasing units back to AVAILABLE (default 0 = disabled)")
+    parser.add_argument("--api-url",        type=str,   default="http://localhost",
+                        help="Base URL for REST API calls, e.g. trip completion "
+                             "(default http://localhost)")
     args = parser.parse_args()
 
     args_snapshot = {
@@ -401,6 +446,16 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: _shutdown.set())
 
     units = [Unit(f"unit-{i:06d}") for i in range(args.units)]
+
+    # Trip completer runs in a background thread (optional)
+    completer_thread = None
+    if args.complete_rate > 0:
+        completer_thread = threading.Thread(
+            target=run_trip_completer,
+            args=(args.api_url, args.complete_rate, args.duration),
+            daemon=True,
+        )
+        completer_thread.start()
 
     # Kafka producer runs in a background thread
     producer_thread = None
@@ -438,6 +493,8 @@ def main():
     _shutdown.set()
     if producer_thread:
         producer_thread.join(timeout=15)
+    if completer_thread:
+        completer_thread.join(timeout=10)
 
     print_report(args.duration, args.output)
 
