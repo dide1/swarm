@@ -1,0 +1,393 @@
+{
+  "__inputs": [],
+  "__requires": [
+    { "type": "grafana", "id": "grafana", "name": "Grafana", "version": "11.0.0" },
+    { "type": "datasource", "id": "prometheus", "name": "Prometheus", "version": "1.0.0" }
+  ],
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+
+    { "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "id": 100, "title": "Overview", "type": "row" },
+
+    {
+      "id": 1, "type": "stat",
+      "title": "GPS Ingestion Rate",
+      "description": "Updates applied to Redis GEO index per second (all instances)",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 1 },
+      "options": { "colorMode": "background", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [
+            { "color": "red", "value": null },
+            { "color": "yellow", "value": 500 },
+            { "color": "green", "value": 2000 }
+          ]},
+          "unit": "ops",
+          "decimals": 0
+        }
+      },
+      "targets": [{
+        "datasource": { "type": "prometheus" },
+        "expr": "sum(rate(fleet_ingestion_updates_processed_total[30s]))",
+        "legendFormat": "ingestion/s"
+      }]
+    },
+
+    {
+      "id": 2, "type": "stat",
+      "title": "Dispatch Assignments",
+      "description": "Successful unit assignments per second",
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 1 },
+      "options": { "colorMode": "background", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [
+            { "color": "blue", "value": null },
+            { "color": "green", "value": 0.1 }
+          ]},
+          "unit": "ops",
+          "decimals": 2
+        }
+      },
+      "targets": [{
+        "datasource": { "type": "prometheus" },
+        "expr": "sum(rate(fleet_dispatch_success_total[30s]))",
+        "legendFormat": "assigned/s"
+      }]
+    },
+
+    {
+      "id": 3, "type": "stat",
+      "title": "Dispatch Latency p99",
+      "description": "99th-percentile end-to-end dispatch latency",
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 1 },
+      "options": { "colorMode": "background", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [
+            { "color": "green", "value": null },
+            { "color": "yellow", "value": 0.5 },
+            { "color": "red", "value": 1.0 }
+          ]},
+          "unit": "s",
+          "decimals": 3
+        }
+      },
+      "targets": [{
+        "datasource": { "type": "prometheus" },
+        "expr": "histogram_quantile(0.99, sum(rate(fleet_dispatch_latency_seconds_bucket[1m])) by (le))",
+        "legendFormat": "p99"
+      }]
+    },
+
+    {
+      "id": 4, "type": "stat",
+      "title": "No-Units Rate",
+      "description": "Dispatch requests that found no available unit nearby",
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 1 },
+      "options": { "colorMode": "background", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [
+            { "color": "green", "value": null },
+            { "color": "yellow", "value": 1 },
+            { "color": "red", "value": 5 }
+          ]},
+          "unit": "ops",
+          "decimals": 2
+        }
+      },
+      "targets": [{
+        "datasource": { "type": "prometheus" },
+        "expr": "sum(rate(fleet_dispatch_no_units_total[30s]))",
+        "legendFormat": "no-units/s"
+      }]
+    },
+
+    {
+      "id": 5, "type": "stat",
+      "title": "Trips Completed",
+      "description": "Trips completed per second (unit released back to AVAILABLE)",
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 1 },
+      "options": { "colorMode": "background", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [
+            { "color": "blue", "value": null },
+            { "color": "green", "value": 0.1 }
+          ]},
+          "unit": "ops",
+          "decimals": 2
+        }
+      },
+      "targets": [{
+        "datasource": { "type": "prometheus" },
+        "expr": "sum(rate(fleet_trips_completed_total[30s]))",
+        "legendFormat": "completed/s"
+      }]
+    },
+
+    {
+      "id": 6, "type": "stat",
+      "title": "Stale GPS Updates",
+      "description": "Location updates dropped (older than last known timestamp)",
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 1 },
+      "options": { "colorMode": "background", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [
+            { "color": "green", "value": null },
+            { "color": "yellow", "value": 100 },
+            { "color": "red", "value": 1000 }
+          ]},
+          "unit": "ops",
+          "decimals": 0
+        }
+      },
+      "targets": [{
+        "datasource": { "type": "prometheus" },
+        "expr": "sum(rate(fleet_ingestion_updates_stale_total[30s]))",
+        "legendFormat": "stale/s"
+      }]
+    },
+
+    { "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 5 },
+      "id": 101, "title": "Ingestion Pipeline", "type": "row" },
+
+    {
+      "id": 10, "type": "timeseries",
+      "title": "GPS Ingestion Rate — per instance",
+      "description": "Location updates applied to Redis per second, broken out by backend instance",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": { "unit": "ops", "min": 0, "custom": { "lineWidth": 2, "fillOpacity": 10 } }
+      },
+      "targets": [{
+        "datasource": { "type": "prometheus" },
+        "expr": "rate(fleet_ingestion_updates_processed_total[30s])",
+        "legendFormat": "{{instance}}"
+      }]
+    },
+
+    {
+      "id": 11, "type": "timeseries",
+      "title": "Kafka Batch Processing Time",
+      "description": "Time to process one Kafka batch of location updates (avg across instances)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": { "unit": "s", "min": 0, "custom": { "lineWidth": 2, "fillOpacity": 10 } }
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus" },
+          "expr": "rate(fleet_ingestion_batch_duration_seconds_sum[30s]) / rate(fleet_ingestion_batch_duration_seconds_count[30s])",
+          "legendFormat": "{{instance}} avg"
+        },
+        {
+          "datasource": { "type": "prometheus" },
+          "expr": "max by (instance) (fleet_ingestion_batch_duration_seconds_max)",
+          "legendFormat": "{{instance}} max"
+        }
+      ]
+    },
+
+    { "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 14 },
+      "id": 102, "title": "Dispatch Engine", "type": "row" },
+
+    {
+      "id": 20, "type": "timeseries",
+      "title": "Dispatch Latency — p50 / p95 / p99",
+      "description": "End-to-end time from dispatch request to assignment published on Redis pub/sub",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 15 },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": { "unit": "s", "min": 0, "custom": { "lineWidth": 2, "fillOpacity": 5 } }
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus" },
+          "expr": "histogram_quantile(0.50, sum(rate(fleet_dispatch_latency_seconds_bucket[1m])) by (le))",
+          "legendFormat": "p50"
+        },
+        {
+          "datasource": { "type": "prometheus" },
+          "expr": "histogram_quantile(0.95, sum(rate(fleet_dispatch_latency_seconds_bucket[1m])) by (le))",
+          "legendFormat": "p95"
+        },
+        {
+          "datasource": { "type": "prometheus" },
+          "expr": "histogram_quantile(0.99, sum(rate(fleet_dispatch_latency_seconds_bucket[1m])) by (le))",
+          "legendFormat": "p99"
+        }
+      ]
+    },
+
+    {
+      "id": 21, "type": "timeseries",
+      "title": "Dispatch Outcomes — Assigned vs No-Units",
+      "description": "Rate of successful assignments vs. no-unit responses",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 15 },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": { "unit": "ops", "min": 0, "custom": { "lineWidth": 2, "fillOpacity": 15 } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "no-units/s" },
+            "properties": [{ "id": "color", "value": { "fixedColor": "orange", "mode": "fixed" } }] },
+          { "matcher": { "id": "byName", "options": "assigned/s" },
+            "properties": [{ "id": "color", "value": { "fixedColor": "green", "mode": "fixed" } }] }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus" },
+          "expr": "sum(rate(fleet_dispatch_success_total[30s]))",
+          "legendFormat": "assigned/s"
+        },
+        {
+          "datasource": { "type": "prometheus" },
+          "expr": "sum(rate(fleet_dispatch_no_units_total[30s]))",
+          "legendFormat": "no-units/s"
+        }
+      ]
+    },
+
+    { "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 23 },
+      "id": 103, "title": "Trip Lifecycle", "type": "row" },
+
+    {
+      "id": 30, "type": "timeseries",
+      "title": "Trip Completions & Cancellations",
+      "description": "Rate at which trips close (units return to AVAILABLE pool)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": { "unit": "ops", "min": 0, "custom": { "lineWidth": 2, "fillOpacity": 10 } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "cancelled/s" },
+            "properties": [{ "id": "color", "value": { "fixedColor": "red", "mode": "fixed" } }] },
+          { "matcher": { "id": "byName", "options": "completed/s" },
+            "properties": [{ "id": "color", "value": { "fixedColor": "green", "mode": "fixed" } }] }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus" },
+          "expr": "sum(rate(fleet_trips_completed_total[30s]))",
+          "legendFormat": "completed/s"
+        },
+        {
+          "datasource": { "type": "prometheus" },
+          "expr": "sum(rate(fleet_trips_cancelled_total[30s]))",
+          "legendFormat": "cancelled/s"
+        }
+      ]
+    },
+
+    {
+      "id": 31, "type": "timeseries",
+      "title": "Dispatch Cycle Throughput",
+      "description": "Assignments (dispatches in) vs completions (units back to pool)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": { "unit": "ops", "min": 0, "custom": { "lineWidth": 2, "fillOpacity": 5 } }
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus" },
+          "expr": "sum(rate(fleet_dispatch_success_total[30s]))",
+          "legendFormat": "dispatched"
+        },
+        {
+          "datasource": { "type": "prometheus" },
+          "expr": "sum(rate(fleet_trips_completed_total[30s])) + sum(rate(fleet_trips_cancelled_total[30s]))",
+          "legendFormat": "released"
+        }
+      ]
+    },
+
+    { "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 32 },
+      "id": 104, "title": "Instance Health", "type": "row" },
+
+    {
+      "id": 40, "type": "timeseries",
+      "title": "HTTP Request Rate — per instance",
+      "description": "Requests/s handled by each backend, excluding /actuator",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 33 },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": { "unit": "reqps", "min": 0, "custom": { "lineWidth": 2, "fillOpacity": 10 } }
+      },
+      "targets": [{
+        "datasource": { "type": "prometheus" },
+        "expr": "sum by (instance) (rate(http_server_requests_seconds_count{uri!~\"/actuator.*\"}[30s]))",
+        "legendFormat": "{{instance}}"
+      }]
+    },
+
+    {
+      "id": 41, "type": "timeseries",
+      "title": "JVM Heap Used — per instance",
+      "description": "Heap memory in use (after GC) per backend instance",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 33 },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": { "unit": "bytes", "min": 0, "custom": { "lineWidth": 2, "fillOpacity": 10 } }
+      },
+      "targets": [{
+        "datasource": { "type": "prometheus" },
+        "expr": "sum by (instance) (jvm_memory_used_bytes{area=\"heap\"})",
+        "legendFormat": "{{instance}}"
+      }]
+    }
+
+  ],
+  "refresh": "5s",
+  "schemaVersion": 39,
+  "tags": ["fleet-tracker"],
+  "templating": { "list": [] },
+  "time": { "from": "now-15m", "to": "now" },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Fleet Tracker",
+  "uid": "fleet-tracker-v1",
+  "version": 1
+}

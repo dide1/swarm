@@ -87,6 +87,7 @@ public class DispatchService {
         this.objectMapper       = objectMapper;
         this.dispatchTimer      = Timer.builder("fleet.dispatch.latency")
                 .description("End-to-end dispatch latency (request to assignment published)")
+                .publishPercentileHistogram(true)
                 .register(meterRegistry);
         this.successCounter     = Counter.builder("fleet.dispatch.success").register(meterRegistry);
         this.noUnitsCounter     = Counter.builder("fleet.dispatch.no_units").register(meterRegistry);
