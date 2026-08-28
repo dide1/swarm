@@ -2,6 +2,9 @@ package com.fleettracker.dispatch;
 
 import com.fleettracker.dto.DispatchRequest;
 import com.fleettracker.dto.DispatchResponse;
+import com.fleettracker.model.Unit;
+import com.fleettracker.model.UnitStatus;
+import com.fleettracker.repository.UnitRepository;
 import com.fleettracker.service.DispatchService;
 import com.fleettracker.service.PresenceService;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,20 +67,29 @@ class DispatchConcurrencyTest {
         registry.add("spring.data.redis.port",     () -> redis.getMappedPort(6379));
     }
 
-    @Autowired DispatchService   dispatchService;
-    @Autowired PresenceService   presenceService;
+    @Autowired DispatchService     dispatchService;
+    @Autowired PresenceService     presenceService;
     @Autowired StringRedisTemplate redisTemplate;
+    @Autowired UnitRepository      unitRepository;
 
     private static final String UNIT_ID = "test-unit-concurrent";
 
     @BeforeEach
     void seedUnit() {
-        // Reset unit state
+        // Reset Redis state
         redisTemplate.delete("unit:state:" + UNIT_ID);
         redisTemplate.delete("presence:" + UNIT_ID);
         redisTemplate.delete("unit:last_ts:" + UNIT_ID);
 
-        // Place unit at NYC coordinates
+        // Seed Postgres (required by trips.unit_id FK)
+        if (!unitRepository.existsById(UNIT_ID)) {
+            unitRepository.save(Unit.builder()
+                    .id(UNIT_ID)
+                    .status(UnitStatus.AVAILABLE)
+                    .build());
+        }
+
+        // Place unit at NYC coordinates in Redis GEO index
         redisTemplate.opsForGeo().add("units:geo",
                 new org.springframework.data.redis.connection.RedisGeoCommands
                         .GeoLocation<>(UNIT_ID,

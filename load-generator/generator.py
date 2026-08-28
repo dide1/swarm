@@ -103,11 +103,13 @@ def run_unit_producer(units: list, update_rate: float,
         return
 
     producer = Producer({
-        "bootstrap.servers": kafka_brokers,
-        "linger.ms":         5,
-        "batch.size":        65536,
-        "acks":              1,
-        "compression.type":  "lz4",
+        "bootstrap.servers":              kafka_brokers,
+        "linger.ms":                      5,
+        "batch.size":                     65536,
+        "acks":                           1,
+        "compression.type":               "lz4",
+        "queue.buffering.max.messages":   500000,
+        "queue.buffering.max.kbytes":     524288,   # 512 MB
     })
 
     interval     = 1.0 / update_rate
@@ -128,12 +130,25 @@ def run_unit_producer(units: list, update_rate: float,
         for unit in units_slice:
             unit.move()
             msg = json.dumps(unit.location_update()).encode()
-            producer.produce(
-                "location-updates",
-                key=unit.unit_id.encode(),
-                value=msg,
-            )
-            batch_produced += 1
+            try:
+                producer.produce(
+                    "location-updates",
+                    key=unit.unit_id.encode(),
+                    value=msg,
+                )
+                batch_produced += 1
+            except BufferError:
+                # Queue full: flush synchronously and retry once
+                producer.flush(timeout=2)
+                try:
+                    producer.produce(
+                        "location-updates",
+                        key=unit.unit_id.encode(),
+                        value=msg,
+                    )
+                    batch_produced += 1
+                except BufferError:
+                    pass  # drop update under sustained backpressure
 
         # Poll to handle delivery callbacks and avoid buffer overflow
         producer.poll(0)

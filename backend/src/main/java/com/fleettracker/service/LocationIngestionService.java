@@ -73,8 +73,9 @@ public class LocationIngestionService {
     private void processOne(LocationUpdate u) {
         String presenceKey = "presence:" + u.getUnitId();
         String tsKey       = "unit:last_ts:" + u.getUnitId();
+        String stateKey    = "unit:state:" + u.getUnitId();
 
-        List<String> keys = List.of(GEO_KEY, presenceKey, tsKey);
+        List<String> keys = List.of(GEO_KEY, presenceKey, tsKey, stateKey);
         Long result = redis.execute(
                 updateLocationScript,
                 keys,

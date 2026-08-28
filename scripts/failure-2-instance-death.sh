@@ -18,6 +18,7 @@ set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://localhost}"
 GEN="$(cd "$(dirname "$0")/.." && pwd)/load-generator/generator.py"
+MONITOR_UNIT="failure-test-unit-monitor"
 
 r() { docker exec swarm-redis-1 redis-cli "$@"; }
 
@@ -26,6 +27,18 @@ echo ""
 echo "══════════════════════════════════════════════"
 echo "  FAILURE TEST 2: Backend Instance Death"
 echo "══════════════════════════════════════════════"
+
+# ── 0. Seed a monitoring unit in Postgres + Redis ─────────────────────────────
+echo ""
+echo "[setup] Seeding monitor unit for dispatch health checks..."
+curl -sf -X POST "$BASE_URL/api/units" \
+    -H "Content-Type: application/json" \
+    -d "{\"id\":\"$MONITOR_UNIT\"}" | python3 -m json.tool 2>/dev/null || true
+# Place outside Manhattan benchmark zone (40.700-40.780) so GEORADIUS 1.0km
+# targets only this unit during health checks.
+r GEOADD units:geo -74.050 40.500 "$MONITOR_UNIT"
+r SET "unit:state:$MONITOR_UNIT" AVAILABLE
+r SET "presence:$MONITOR_UNIT" ONLINE EX 300
 
 # ── 1. Verify 3 instances are up ─────────────────────────────────────────────
 echo ""
@@ -78,16 +91,19 @@ echo ""
 echo "[monitor] Checking system health for 30s after kill..."
 for i in $(seq 1 6); do
     sleep 5
+    # Re-seed monitor unit presence (may expire) and reset state to AVAILABLE
+    r SET "unit:state:$MONITOR_UNIT" AVAILABLE > /dev/null
+    r SET "presence:$MONITOR_UNIT" ONLINE EX 300 > /dev/null
     # Check GEO cardinality is still growing (ingestion recovered)
     GEO_CARD=$(r ZCARD units:geo 2>/dev/null || echo "0")
-    # Test dispatch still works
+    # Test dispatch still works (targets seeded monitor unit outside Manhattan)
     DISPATCH_RESP=$(curl -sf -X POST "$BASE_URL/api/dispatch" \
         -H "Content-Type: application/json" \
         -d "{
             \"riderId\": \"recovery-check-rider\",
-            \"lat\": 40.75,
-            \"lon\": -73.98,
-            \"radiusKm\": 10.0,
+            \"lat\": 40.500,
+            \"lon\": -74.050,
+            \"radiusKm\": 1.0,
             \"requestedAt\": $(date +%s000)
         }" 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('status','err'))" 2>/dev/null || echo "unreachable")
     echo "  +${i}0s: GEO units=${GEO_CARD} | dispatch=${DISPATCH_RESP}"

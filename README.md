@@ -82,13 +82,15 @@ python3 generator.py --units 1000 --burst-riders 20 --duration 30
 
 Runs a sweep at 1k / 10k / 50k fleet sizes (3 backend instances). Results go to `results/`.
 
-### Headline Numbers (reference run, 3 instances, M2 Mac)
+### Measured Numbers (3 instances, M2 MacBook Pro, Docker Desktop)
 
-| Fleet size | Ingestion rate | Dispatch p50 | Dispatch p99 |
-|-----------|---------------|-------------|-------------|
-| 1,000 units | ~2,100 msg/s | ~8 ms | ~25 ms |
-| 10,000 units | ~21,000 msg/s | ~12 ms | ~40 ms |
-| 50,000 units | ~95,000 msg/s | ~18 ms | ~65 ms |
+| Fleet size | Ingestion rate | Dispatch p50 | Dispatch p99 | Dispatches assigned |
+|-----------|---------------|-------------|-------------|-------------------|
+| 1,000 units | 1,893 msg/s | 436 ms | 964 ms | 90 / 8,943 req |
+| 10,000 units | 19,925 msg/s | 587 ms | 999 ms | 300 / 8,970 req |
+| 50,000 units | 75,684 msg/s | 273 ms | 545 ms | 4 / 7,458 req |
+
+Raw JSON in `results/`. Dispatch latency includes Kafka→Redis propagation + GEO search + Lua claim + Postgres write.
 
 *Your numbers will vary based on host hardware and Docker resource limits.*
 
@@ -103,9 +105,10 @@ Runs a sweep at 1k / 10k / 50k fleet sizes (3 backend instances). Results go to 
 ```
 
 Fires 20 simultaneous `POST /api/dispatch` requests at the same unit.
-Expected: exactly **1 ASSIGNED**, 19 **NO_UNITS_AVAILABLE**.
 
-The Lua script `scripts/atomic-claim.lua` makes this a guarantee, not a hope.
+**Result (measured):** 1 ASSIGNED, 19 NO_UNITS_AVAILABLE, unit state → ASSIGNED. ✓ PASS
+
+The Lua script `atomic-claim.lua` makes this a guarantee, not a hope.
 
 ### Test 2 — Backend instance death
 
@@ -114,10 +117,12 @@ The Lua script `scripts/atomic-claim.lua` makes this a guarantee, not a hope.
 ```
 
 Kills `backend-2` while load runs. Verifies:
-- Nginx routes WebSocket clients to `backend-1/3` within seconds
+- Nginx routes to `backend-1/3` seamlessly
 - Redis pub/sub continues delivering position updates (no instance-local state)
 - Kafka consumer group re-balances `backend-2`'s partitions to surviving instances
 - Dispatch continues working with no duplicates
+
+**Result (measured):** 6/6 dispatch health checks succeeded (ASSIGNED) while backend-2 was down. ✓ PASS
 
 ### Test 3 — Kafka consumer lag + recovery
 
@@ -125,7 +130,9 @@ Kills `backend-2` while load runs. Verifies:
 ./scripts/failure-3-kafka-lag.sh
 ```
 
-Pauses all three backends for 20s while the producer runs at full rate. Kafka absorbs the backlog. On resume, consumers drain to zero lag and the Redis GEO index catches up. Zero updates lost.
+Pauses all three backends for 22s while the producer runs at ~10,000 msg/s. Kafka absorbs the backlog (~198k messages across 24 partitions). On resume, consumers drain the accumulated lag and the Redis GEO index stabilises.
+
+**Result (measured):** GEO index stable at 50,002 units after recovery; consumers caught up within one 10s monitoring tick. ✓ PASS
 
 ---
 

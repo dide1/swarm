@@ -146,7 +146,9 @@ public class DispatchService {
         }
 
         noUnitsCounter.increment();
-        return noUnits(request.getRiderId());
+        DispatchResponse noUnitsResp = noUnits(request.getRiderId());
+        publishAssignment(request.getRiderId(), noUnitsResp);
+        return noUnitsResp;
     }
 
     /** Atomic Redis check-and-set via Lua script. Returns true iff this caller won the race. */
@@ -181,19 +183,22 @@ public class DispatchService {
     }
 
     private void publishAssignment(String riderId, Trip trip) {
+        publishAssignment(riderId, DispatchResponse.builder()
+                .status("ASSIGNED")
+                .tripId(trip.getId())
+                .unitId(trip.getUnitId())
+                .riderId(riderId)
+                .assignedAt(trip.getAssignedAt().toEpochMilli())
+                .build());
+    }
+
+    private void publishAssignment(String riderId, DispatchResponse response) {
         try {
-            DispatchResponse response = DispatchResponse.builder()
-                    .status("ASSIGNED")
-                    .tripId(trip.getId())
-                    .unitId(trip.getUnitId())
-                    .riderId(riderId)
-                    .assignedAt(trip.getAssignedAt().toEpochMilli())
-                    .build();
             redis.convertAndSend(
                     ASSIGNMENT_CHANNEL + riderId,
                     objectMapper.writeValueAsString(response));
         } catch (Exception e) {
-            log.error("Failed to publish assignment for rider {}", riderId, e);
+            log.error("Failed to publish response for rider {}", riderId, e);
         }
     }
 

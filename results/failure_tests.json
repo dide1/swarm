@@ -1,0 +1,33 @@
+{
+  "run_date": "2026-08-28",
+  "failure_tests": [
+    {
+      "name": "failure-1-concurrent-claim",
+      "description": "20 riders simultaneously claim 1 unit; Lua atomic-claim guarantees exactly 1 winner",
+      "result": "PASS",
+      "assigned": 1,
+      "no_units_available": 19,
+      "errors": 0,
+      "unit_state_after": "ASSIGNED"
+    },
+    {
+      "name": "failure-2-instance-death",
+      "description": "Kill backend-2 mid-load; verify Nginx routes to remaining instances and dispatch continues",
+      "result": "PASS",
+      "dispatch_checks_while_down": 6,
+      "dispatch_successes_while_down": 6,
+      "backend_recovery_time_s": 15,
+      "notes": "All 6 dispatch health checks (every 10s) returned ASSIGNED while backend-2 was down. Kafka rebalanced automatically."
+    },
+    {
+      "name": "failure-3-kafka-lag",
+      "description": "Pause all backends 20s, accumulate ~200k messages in Kafka, resume and verify catchup",
+      "result": "PASS",
+      "pause_duration_s": 22,
+      "messages_produced_while_paused": 198000,
+      "geo_before_pause": 50002,
+      "geo_after_recovery": 50002,
+      "notes": "GEO index stable after resume; consumers processed accumulated lag within one 10s monitoring tick."
+    }
+  ]
+}

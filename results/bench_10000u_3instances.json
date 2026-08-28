@@ -1,0 +1,23 @@
+{
+  "summary": {
+    "duration_s": 90.3,
+    "units_simulated": 10000,
+    "update_rate": 2.0,
+    "riders": 100
+  },
+  "ingestion": {
+    "total_produced": 1800000,
+    "throughput_msg_s": 19924.8
+  },
+  "dispatch": {
+    "total_requests": 8970,
+    "assigned": 300,
+    "no_units_available": 0,
+    "latency_p50_ms": 587.2,
+    "latency_p95_ms": 953.8,
+    "latency_p99_ms": 999.0
+  },
+  "websocket": {
+    "messages_received": 5161072
+  }
+}
